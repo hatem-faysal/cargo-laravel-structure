@@ -1,0 +1,2 @@
+- `src/http/handlers/` — Request handlers, used as `crate::http::handlers::welcome`.
+- `src/models/user.rs` — The user model.

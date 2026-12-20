@@ -1,0 +1,195 @@
+//! Reorganizes a Laravel for Rust application into the Laravel PHP folder structure.
+//!
+//! The rules live in [`rules`]; everything else applies them.
+
+pub mod cargo_toml;
+pub mod docs;
+pub mod edits;
+pub mod includes;
+pub mod modules;
+pub mod package_json;
+pub mod paths;
+pub mod plan;
+pub mod rename;
+pub mod rules;
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use anyhow::{Context, Result, bail};
+
+pub use plan::{Outcome, Plan};
+
+#[derive(Debug, Clone)]
+pub struct Options {
+    pub root: PathBuf,
+    /// Show the changes without making them.
+    pub dry_run: bool,
+    /// Skip the check for uncommitted changes.
+    pub force: bool,
+    /// Skip `cargo check` after the move.
+    pub check: bool,
+}
+
+pub enum Report {
+    AlreadyStructured,
+    DryRun(Plan),
+    Done(Plan),
+}
+
+pub fn run(options: &Options) -> Result<Report> {
+    let root = &options.root;
+    let plan = match plan::build(root)? {
+        Outcome::AlreadyStructured => return Ok(Report::AlreadyStructured),
+        Outcome::Plan(plan) => plan,
+    };
+    if options.dry_run {
+        return Ok(Report::DryRun(plan));
+    }
+    if !options.force {
+        ensure_clean_git(root)?;
+    }
+
+    let mut transaction = Transaction::new(root);
+    if let Err(error) = apply(&plan, &mut transaction) {
+        transaction.rollback();
+        return Err(error.context("the move failed; your project was restored"));
+    }
+    if options.check {
+        if let Err(error) = cargo_check(root) {
+            transaction.rollback();
+            return Err(error.context("your project was restored to how it was"));
+        }
+    }
+    transaction.cleanup_empty_dirs(&plan);
+    Ok(Report::Done(plan))
+}
+
+fn apply(plan: &Plan, transaction: &mut Transaction) -> Result<()> {
+    for (path, bytes) in &plan.writes {
+        transaction.write(path, bytes)?;
+    }
+    for (from, _) in &plan.moves {
+        transaction.remove(from)?;
+    }
+    Ok(())
+}
+
+fn ensure_clean_git(root: &Path) -> Result<()> {
+    let output = Command::new("git")
+        .args(["status", "--porcelain", "--", "."])
+        .current_dir(root)
+        .output();
+    match output {
+        Ok(output) if output.status.success() => {
+            if !output.stdout.is_empty() {
+                bail!(
+                    "you have uncommitted changes; commit or stash them first so you can undo the move with git, or pass --force"
+                );
+            }
+            Ok(())
+        }
+        _ => bail!(
+            "this project is not in a git repository; run `git init` and commit first so you can undo the move, or pass --force"
+        ),
+    }
+}
+
+fn cargo_check(root: &Path) -> Result<()> {
+    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+    eprintln!("Running cargo check...");
+    let status = Command::new(cargo)
+        .args(["check", "--all-targets", "--quiet"])
+        .current_dir(root)
+        .status()
+        .context("could not run cargo")?;
+    if !status.success() {
+        bail!("cargo check failed after the move (see the errors above)");
+    }
+    Ok(())
+}
+
+/// Remembers how every touched file looked, so a failed move can be undone.
+struct Transaction {
+    root: PathBuf,
+    originals: Vec<(PathBuf, Option<Vec<u8>>)>,
+    created_dirs: Vec<PathBuf>,
+}
+
+impl Transaction {
+    fn new(root: &Path) -> Self {
+        Self {
+            root: root.to_path_buf(),
+            originals: Vec::new(),
+            created_dirs: Vec::new(),
+        }
+    }
+
+    fn remember(&mut self, path: &Path) -> Result<()> {
+        let original = if path.exists() { Some(fs::read(path)?) } else { None };
+        self.originals.push((path.to_path_buf(), original));
+        Ok(())
+    }
+
+    fn write(&mut self, rel: &str, bytes: &[u8]) -> Result<()> {
+        let path = self.root.join(rel);
+        self.remember(&path)?;
+        if let Some(dir) = path.parent() {
+            let mut missing = Vec::new();
+            let mut current = dir;
+            while !current.exists() {
+                missing.push(current.to_path_buf());
+                match current.parent() {
+                    Some(up) => current = up,
+                    None => break,
+                }
+            }
+            fs::create_dir_all(dir).with_context(|| format!("could not create {}", dir.display()))?;
+            self.created_dirs.extend(missing.into_iter().rev());
+        }
+        fs::write(&path, bytes).with_context(|| format!("could not write {rel}"))
+    }
+
+    fn remove(&mut self, rel: &str) -> Result<()> {
+        let path = self.root.join(rel);
+        self.remember(&path)?;
+        fs::remove_file(&path).with_context(|| format!("could not remove {rel}"))
+    }
+
+    fn rollback(&mut self) {
+        for (path, original) in self.originals.drain(..).rev() {
+            let _ = match original {
+                Some(bytes) => path
+                    .parent()
+                    .map_or(Ok(()), fs::create_dir_all)
+                    .and_then(|()| fs::write(&path, bytes)),
+                None => fs::remove_file(&path),
+            };
+        }
+        for dir in self.created_dirs.drain(..).rev() {
+            let _ = fs::remove_dir(dir);
+        }
+    }
+
+    /// Removes the folders below `src/` that the move emptied, and `src/` itself.
+    fn cleanup_empty_dirs(&self, plan: &Plan) {
+        let mut dirs: Vec<PathBuf> = plan
+            .moves
+            .iter()
+            .flat_map(|(from, _)| {
+                Path::new(from)
+                    .ancestors()
+                    .skip(1)
+                    .map(Path::to_path_buf)
+                    .collect::<Vec<_>>()
+            })
+            .filter(|dir| dir.starts_with("src"))
+            .collect();
+        dirs.sort();
+        dirs.dedup();
+        for dir in dirs.iter().rev() {
+            let _ = fs::remove_dir(self.root.join(dir));
+        }
+    }
+}

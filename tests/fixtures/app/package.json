@@ -1,0 +1,5 @@
+{
+    "scripts": {
+        "dev:server": "nodemon --watch src --watch database/migrations --exec \"cargo run\""
+    }
+}
