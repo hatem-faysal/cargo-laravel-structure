@@ -1,5 +1,7 @@
 # cargo-laravel-structure
 
+[![CI](https://github.com/hatem-faysal/cargo-laravel-structure/actions/workflows/ci.yml/badge.svg)](https://github.com/hatem-faysal/cargo-laravel-structure/actions/workflows/ci.yml)
+
 Give your [Laravel for Rust](https://laravel.com/rust) application the folder structure every Laravel developer already knows.
 
 ```text
@@ -16,8 +18,10 @@ Only the files move. Your code, the framework and its upgrades stay exactly as t
 ## Installation
 
 ```shell
-cargo install cargo-laravel-structure
+cargo install --git https://github.com/hatem-faysal/cargo-laravel-structure
 ```
+
+Requires Rust 1.85 or newer.
 
 ## Usage
 
