@@ -9,7 +9,7 @@ use clap::Parser;
 /// src/http/handlers → app/Http/Controllers, src/models → app/Models,
 /// src/routes → routes, src/config → config, src/lib.rs → bootstrap/lib.rs, ...
 #[derive(Parser)]
-#[command(name = "cargo laravel-structure", version, about)]
+#[command(name = "cargo laravel-structure", bin_name = "cargo laravel-structure", version, about)]
 struct Args {
     /// The project folder.
     #[arg(long, default_value = ".")]
