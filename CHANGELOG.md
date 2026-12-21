@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0
+
+- `laravel make:model`, `make:controller`, `make:request` and `make:middleware`: the tool installs them in the application, in `app/Console/Commands/`, next to Laravel's own commands. Each command makes one file.
+- Removed the `artisan` command from 0.3.0; use `laravel` for everything.
+- New [docs/CRUD.md](docs/CRUD.md): a complete, tested CRUD reference.
+
 ## 0.3.0
 
 - New `artisan` command, installed with the package. `make:model` (with `-m` and `-c`), `make:controller` (with `--model`), `make:request` and `make:middleware` create the file in its Laravel folder and register it in `mod.rs`. `test` runs `cargo test`; every other command runs through `laravel`.

@@ -3,6 +3,7 @@
 //! The rules live in [`rules`]; everything else applies them.
 
 pub mod cargo_toml;
+pub mod commands;
 pub mod database;
 pub mod docs;
 pub mod edits;
@@ -45,6 +46,7 @@ pub fn run(options: &Options) -> Result<Report> {
         Outcome::Plan(plan) => plan,
     };
     add_database(root, &mut plan)?;
+    commands::add(root, &mut plan);
     if plan.writes.is_empty() && plan.moves.is_empty() {
         return Ok(Report::AlreadyStructured);
     }

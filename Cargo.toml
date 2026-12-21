@@ -1,6 +1,6 @@
 [package]
 name = "cargo-laravel-structure"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
 rust-version = "1.85"
 authors = ["hatem-faysal"]
@@ -14,10 +14,6 @@ categories = ["command-line-utilities", "development-tools::cargo-plugins"]
 [[bin]]
 name = "cargo-laravel-structure"
 path = "src/main.rs"
-
-[[bin]]
-name = "artisan"
-path = "src/bin/artisan.rs"
 
 [dependencies]
 anyhow = "1"
