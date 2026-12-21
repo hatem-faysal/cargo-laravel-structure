@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1
+
+- `--help` now shows the command as `cargo laravel-structure`.
+
 ## 0.1.0
 
 - First release.
