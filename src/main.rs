@@ -8,8 +8,14 @@ use clap::Parser;
 ///
 /// src/http/handlers → app/Http/Controllers, src/models → app/Models,
 /// src/routes → routes, src/config → config, src/lib.rs → bootstrap/lib.rs, ...
+/// Also sets DATABASE_URL and the database driver from the DB_* values in .env.
 #[derive(Parser)]
-#[command(name = "cargo laravel-structure", bin_name = "cargo laravel-structure", version, about)]
+#[command(
+    name = "cargo laravel-structure",
+    bin_name = "cargo laravel-structure",
+    version,
+    about
+)]
 struct Args {
     /// The project folder.
     #[arg(long, default_value = ".")]
@@ -18,10 +24,6 @@ struct Args {
     /// Show what would change without changing anything.
     #[arg(long)]
     dry_run: bool,
-
-    /// Run even if the project has uncommitted changes or is not in git.
-    #[arg(long)]
-    force: bool,
 
     /// Skip `cargo check` after the move.
     #[arg(long)]
@@ -39,13 +41,14 @@ fn main() -> ExitCode {
     let options = Options {
         root: args.path,
         dry_run: args.dry_run,
-        force: args.force,
         check: !args.no_check,
     };
 
     match run(&options) {
         Ok(Report::AlreadyStructured) => {
-            println!("This project already uses the Laravel structure. Nothing to do.");
+            println!(
+                "This project already uses the Laravel structure and its database settings are up to date. Nothing to do."
+            );
             ExitCode::SUCCESS
         }
         Ok(Report::DryRun(plan)) => {
@@ -55,7 +58,7 @@ fn main() -> ExitCode {
         }
         Ok(Report::Done(plan)) => {
             print_plan(&plan);
-            println!("\nDone. Your project now uses the Laravel structure.");
+            println!("\nDone.");
             ExitCode::SUCCESS
         }
         Err(error) => {
@@ -66,13 +69,19 @@ fn main() -> ExitCode {
 }
 
 fn print_plan(plan: &Plan) {
-    println!("Move ({} files):", plan.moves.len());
-    let width = plan.moves.iter().map(|(from, _)| from.len()).max().unwrap_or(0);
-    for (from, to) in &plan.moves {
-        println!("  {from:<width$}  →  {to}");
+    if !plan.moves.is_empty() {
+        println!("Move ({} files):", plan.moves.len());
+        let width = plan.moves.iter().map(|(from, _)| from.len()).max().unwrap_or(0);
+        for (from, to) in &plan.moves {
+            println!("  {from:<width$}  →  {to}");
+        }
+        println!();
+    }
+    if let Some(database) = &plan.database {
+        println!("Database: {database}\n");
     }
     if !plan.edited.is_empty() {
-        println!("\nUpdate:");
+        println!("Update:");
         for file in &plan.edited {
             println!("  {file}");
         }

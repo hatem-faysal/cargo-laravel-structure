@@ -27,6 +27,8 @@ pub struct Plan {
     /// Markdown files whose paths were updated.
     pub docs: Vec<String>,
     pub warnings: Vec<String>,
+    /// The database the project now uses, when `.env` sets one up.
+    pub database: Option<String>,
 }
 
 pub enum Outcome {

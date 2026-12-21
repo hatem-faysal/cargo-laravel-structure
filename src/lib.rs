@@ -3,6 +3,7 @@
 //! The rules live in [`rules`]; everything else applies them.
 
 pub mod cargo_toml;
+pub mod database;
 pub mod docs;
 pub mod edits;
 pub mod includes;
@@ -26,8 +27,6 @@ pub struct Options {
     pub root: PathBuf,
     /// Show the changes without making them.
     pub dry_run: bool,
-    /// Skip the check for uncommitted changes.
-    pub force: bool,
     /// Skip `cargo check` after the move.
     pub check: bool,
 }
@@ -40,15 +39,16 @@ pub enum Report {
 
 pub fn run(options: &Options) -> Result<Report> {
     let root = &options.root;
-    let plan = match plan::build(root)? {
-        Outcome::AlreadyStructured => return Ok(Report::AlreadyStructured),
+    let mut plan = match plan::build(root)? {
+        Outcome::AlreadyStructured => Plan::default(),
         Outcome::Plan(plan) => plan,
     };
+    add_database(root, &mut plan)?;
+    if plan.writes.is_empty() && plan.moves.is_empty() {
+        return Ok(Report::AlreadyStructured);
+    }
     if options.dry_run {
         return Ok(Report::DryRun(plan));
-    }
-    if !options.force {
-        ensure_clean_git(root)?;
     }
 
     let mut transaction = Transaction::new(root);
@@ -76,24 +76,30 @@ fn apply(plan: &Plan, transaction: &mut Transaction) -> Result<()> {
     Ok(())
 }
 
-fn ensure_clean_git(root: &Path) -> Result<()> {
-    let output = Command::new("git")
-        .args(["status", "--porcelain", "--", "."])
-        .current_dir(root)
-        .output();
-    match output {
-        Ok(output) if output.status.success() => {
-            if !output.stdout.is_empty() {
-                bail!(
-                    "you have uncommitted changes; commit or stash them first so you can undo the move with git, or pass --force"
-                );
-            }
-            Ok(())
-        }
-        _ => bail!(
-            "this project is not in a git repository; run `git init` and commit first so you can undo the move, or pass --force"
-        ),
+/// Adds the `.env` and `Cargo.toml` changes that set up the database from `DB_*` in `.env`.
+fn add_database(root: &Path, plan: &mut Plan) -> Result<()> {
+    let Ok(env) = fs::read_to_string(root.join(".env")) else {
+        return Ok(());
+    };
+    let manifest = match plan.writes.get("Cargo.toml") {
+        Some(bytes) => String::from_utf8(bytes.clone()).context("Cargo.toml is not UTF-8")?,
+        None => fs::read_to_string(root.join("Cargo.toml")).context("could not read Cargo.toml")?,
+    };
+    let changes = database::plan(&env, &manifest)?;
+    if let Some(env) = changes.env {
+        plan.writes.insert(".env".into(), env.into_bytes());
+        plan.edited.push(".env".into());
     }
+    if let Some(manifest) = changes.manifest {
+        plan.writes.insert("Cargo.toml".into(), manifest.into_bytes());
+        if !plan.edited.iter().any(|file| file == "Cargo.toml") {
+            plan.edited.push("Cargo.toml".into());
+        }
+    }
+    if plan.writes.contains_key(".env") || plan.edited.iter().any(|f| f == "Cargo.toml") {
+        plan.database = changes.summary;
+    }
+    Ok(())
 }
 
 fn cargo_check(root: &Path) -> Result<()> {

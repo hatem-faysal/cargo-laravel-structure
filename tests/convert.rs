@@ -34,7 +34,6 @@ fn options(root: &Path) -> Options {
     Options {
         root: root.to_path_buf(),
         dry_run: false,
-        force: true,
         check: true,
     }
 }
@@ -197,20 +196,54 @@ fn restores_the_project_when_the_build_fails() {
 }
 
 #[test]
-fn refuses_uncommitted_changes() {
+fn sets_up_the_database_from_env() {
     let project = fixture();
     let root = project.path();
-    let git = |args: &[&str]| Command::new("git").args(args).current_dir(root).output();
-    if git(&["init", "-q"]).is_err() {
-        return; // git is not installed
-    }
+    let manifest = read(root, "Cargo.toml")
+        + "laravel-rust = { version = \"0.4\", features = [\"database-postgres\", \"redis\"] }
+";
+    fs::write(root.join("Cargo.toml"), manifest).unwrap();
+    fs::write(
+        root.join(".env"),
+        "DB_CONNECTION=mysql
+DB_HOST=127.0.0.1
+DB_DATABASE=shop
+DB_USERNAME=admin
+DB_PASSWORD=p@ss
+",
+    )
+    .unwrap();
 
-    let error = run(&Options {
-        force: false,
+    // No git repository and no commit: the tool runs anyway.
+    let report = run(&Options {
+        check: false,
         ..options(root)
     })
-    .err()
-    .expect("untracked files should be refused");
-    assert!(format!("{error}").contains("uncommitted changes"), "{error}");
-    assert!(root.join("src/lib.rs").exists());
+    .unwrap();
+    assert!(matches!(report, Report::Done(_)));
+    assert!(read(root, ".env").contains("DATABASE_URL=\"mysql://admin:p%40ss@127.0.0.1:3306/shop\""));
+    let manifest = read(root, "Cargo.toml");
+    assert!(
+        manifest.contains("features = [\"database-mysql\", \"redis\"]"),
+        "{manifest}"
+    );
+    assert!(manifest.contains("path = \"bootstrap/lib.rs\""));
+
+    // Changing the database later only touches the database settings.
+    fs::write(
+        root.join(".env"),
+        read(root, ".env").replace("DB_CONNECTION=mysql", "DB_CONNECTION=pgsql"),
+    )
+    .unwrap();
+    let Report::Done(plan) = run(&Options {
+        check: false,
+        ..options(root)
+    })
+    .unwrap() else {
+        panic!("expected the database to change");
+    };
+    assert!(plan.moves.is_empty());
+    assert!(read(root, ".env").contains("DATABASE_URL=\"postgres://admin:p%40ss@127.0.0.1:5432/shop\""));
+    assert!(read(root, "Cargo.toml").contains("\"database-postgres\""));
+    assert!(matches!(run(&options(root)).unwrap(), Report::AlreadyStructured));
 }
