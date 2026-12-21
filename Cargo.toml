@@ -3,6 +3,7 @@ name = "cargo-laravel-structure"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.85"
+authors = ["hatem-faysal"]
 description = "Reorganize a Laravel for Rust application into the familiar Laravel PHP folder structure (app/, routes/, config/, bootstrap/)."
 license = "MIT"
 readme = "README.md"
