@@ -14,13 +14,15 @@ src/config/          →  config/
 src/lib.rs, main.rs  →  bootstrap/
 ```
 
-Only the files move. Your code, the framework and its upgrades stay exactly as they are.
+Only the files move. Your code, the framework and its upgrades stay exactly as they are. It also gives you `artisan make:model`, `make:controller`, `make:request` and `make:middleware`.
 
 ## Installation
 
 ```shell
 cargo install cargo-laravel-structure
 ```
+
+This installs two commands: `cargo laravel-structure` and `artisan`.
 
 Requires Rust 1.85 or newer.
 
@@ -73,26 +75,40 @@ Changed the database? Edit the `DB_*` values and run `cargo laravel-structure` a
 
 If the database runs in Docker, `DB_HOST` must be an address your machine can reach, such as `127.0.0.1` with a published port. The container's name only works from inside Docker.
 
-## Commands
+## Commands: `artisan`
 
-The `laravel` command does what `php artisan` does:
+The package also installs `artisan`, so you type the commands you know from `php artisan`:
 
 | Laravel PHP | Laravel for Rust |
 |---|---|
-| `composer run dev` | `laravel dev` (server, queue and Vite together) |
-| `php artisan serve` | `laravel serve` |
-| `php artisan migrate` | `laravel migrate` |
-| `php artisan migrate:fresh` | `laravel migrate:fresh` |
-| `php artisan migrate:fresh --seed` | `laravel migrate:fresh --seed` |
-| `php artisan db:seed` | `laravel db:seed` |
-| `php artisan migrate:status` | `laravel migrate:status` |
-| `php artisan make:migration create_posts_table` | `laravel make:migration create_posts_table` |
-| `php artisan route:list` | `laravel route:list` |
-| `php artisan queue:work` | `laravel queue:work` |
-| `php artisan test` | `cargo test` |
+| `php artisan make:model Post -mc` | `artisan make:model Post -mc` |
+| `php artisan make:controller PostController` | `artisan make:controller PostController` |
+| `php artisan make:controller PostController --model=Post` | `artisan make:controller PostController --model Post` |
+| `php artisan make:request StorePostRequest` | `artisan make:request StorePostRequest` |
+| `php artisan make:middleware EnsureTokenIsValid` | `artisan make:middleware EnsureTokenIsValid` |
+| `php artisan make:migration create_posts_table` | `artisan make:migration create_posts_table` |
+| `php artisan serve` | `artisan serve` |
+| `php artisan migrate` | `artisan migrate` |
+| `php artisan migrate:fresh --seed` | `artisan migrate:fresh --seed` |
+| `php artisan db:seed` | `artisan db:seed` |
+| `php artisan route:list` | `artisan route:list` |
+| `php artisan queue:work` | `artisan queue:work` |
+| `php artisan test` | `artisan test` |
+| `composer run dev` | `laravel dev` |
 | `composer require vendor/package` | `cargo add package` |
 
-Run `laravel list` to see every command.
+The `make:model`, `make:controller`, `make:request` and `make:middleware` commands create the file in its Laravel folder **and register it** in the folder's `mod.rs`, so it compiles right away:
+
+| Command | Creates | Use it as |
+|---|---|---|
+| `make:model Post` | `app/Models/Post.rs` | `crate::models::Post` |
+| `make:model Post -m` | + `database/migrations/<date>_create_posts_table.rs` | |
+| `make:model Post -c` | + `app/Http/Controllers/PostController.rs` with `index` and `show` | `post_controller::index` |
+| `make:controller Api/UserController` | `app/Http/Controllers/Api/UserController.rs` | `crate::http::controllers::api::user_controller` |
+| `make:request StorePostRequest` | `app/Http/Requests/StorePostRequest.rs` | `crate::http::requests::StorePostRequest` |
+| `make:middleware EnsureTokenIsValid` | `app/Http/Middleware/EnsureTokenIsValid.rs` | `crate::http::middleware::ensure_token_is_valid` |
+
+Every other command, such as `migrate` or `serve`, runs through the `laravel` command. Run `artisan list` to see them all.
 
 ## The new structure
 
@@ -161,43 +177,36 @@ Run the tests with `cargo test`. They convert the small project in `tests/fixtur
 
 ## Example: a posts API
 
-A table, a model, a controller and two routes, the Laravel way. Run these inside your structured application.
+A table, a model, a controller, a form request and three routes, the Laravel way. Run these inside your structured application.
 
-**1. Migration.** Create it:
-
-```shell
-laravel make:migration create_posts_table
-```
-
-Then add the columns in `database/migrations/<date>_create_posts_table.rs`:
-
-```rust
-use laravel::db::Transaction;
-
-pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
-    tx.schema()
-        .create("posts", |table| {
-            table.id();
-            table.string("title");
-            table.text("body");
-            table.timestamps();
-        })
-        .await
-}
-```
-
-And run it:
+**1. Model, migration and controller** in one command:
 
 ```shell
-laravel migrate
+artisan make:model Post -mc
 ```
 
-**2. Model.** Create `app/Models/Post.rs`:
+```text
+Model [app/Models/Post.rs] created successfully.
+Controller [app/Http/Controllers/PostController.rs] created successfully.
+Migration created at `database/migrations/2026_12_21_143209_create_posts_table.rs`.
+```
+
+**2. Columns.** Add them to the migration:
 
 ```rust
-use laravel::model::model;
-use laravel::time::Timestamp;
+tx.schema()
+    .create("posts", |table| {
+        table.id();
+        table.string("title");
+        table.text("body");
+        table.timestamps();
+    })
+    .await
+```
 
+And to the model, `app/Models/Post.rs`:
+
+```rust
 #[model]
 pub struct Post {
     pub id: u64,
@@ -208,53 +217,51 @@ pub struct Post {
 }
 ```
 
-Register it in `app/Models/mod.rs`:
+Then run the migration:
 
-```rust
-#[path = "Post.rs"]
-mod post;
-
-pub use post::Post;
+```shell
+artisan migrate
 ```
 
-**3. Controller.** Create `app/Http/Controllers/PostController.rs`. `StorePost` is the form request: it validates the input before `store` runs.
+**3. Form request.** It validates the input before the controller runs:
+
+```shell
+artisan make:request StorePostRequest
+```
+
+Set its fields in `app/Http/Requests/StorePostRequest.rs`:
 
 ```rust
-use laravel::model::create;
-use laravel::prelude::*;
-
-use crate::models::Post;
-
-#[laravel::input(fills = Post)]
+#[laravel::input]
 #[validate(anyone)]
-pub struct StorePost {
+pub struct StorePostRequest {
     #[validate(required, max_length(255))]
     pub title: String,
     #[validate(required)]
     pub body: String,
 }
+```
 
-pub async fn index() -> laravel::Result<Json<Vec<Post>>> {
-    let posts = Post::query().latest(Post::created_at).get().await?;
+**4. Controller.** `app/Http/Controllers/PostController.rs` already has `index` and `show`. Add `store`:
 
-    Ok(Json(posts))
-}
+```rust
+use laravel::model::create;
+use laravel::prelude::*;
 
-pub async fn store(Valid(input): Valid<StorePost>) -> laravel::Result<Json<Post>> {
-    let post = create!(Post { ..input }).await?;
+use crate::http::requests::StorePostRequest;
+use crate::models::Post;
+
+// index and show, generated by make:model -c ...
+
+/// POST /posts
+pub async fn store(Valid(input): Valid<StorePostRequest>) -> laravel::Result<Json<Post>> {
+    let post = create!(Post { title: input.title, body: input.body }).await?;
 
     Ok(Json(post))
 }
 ```
 
-Register it in `app/Http/Controllers/mod.rs`:
-
-```rust
-#[path = "PostController.rs"]
-pub mod post_controller;
-```
-
-**4. Routes.** In `routes/api.rs`:
+**5. Routes.** In `routes/api.rs`:
 
 ```rust
 use crate::http::controllers::post_controller;
@@ -262,10 +269,11 @@ use crate::http::controllers::post_controller;
 pub fn routes(route: &mut Router) {
     route.get("/posts", post_controller::index);
     route.post("/posts", post_controller::store);
+    route.get("/posts/{post}", post_controller::show);
 }
 ```
 
-**5. Try it.** Start the server with `laravel serve`, then:
+**6. Try it.** Start the server with `artisan serve`, then:
 
 ```shell
 curl -X POST http://localhost:8000/api/posts \
@@ -273,9 +281,10 @@ curl -X POST http://localhost:8000/api/posts \
   -d '{"title": "Hello", "body": "My first post"}'
 
 curl http://localhost:8000/api/posts
+curl http://localhost:8000/api/posts/1
 ```
 
-Send an empty title and you get Laravel's validation errors:
+Send an empty body and you get Laravel's validation errors:
 
 ```json
 {"message": "The title field is required. (and 1 more error)", "errors": {"title": ["The title field is required."], "body": ["The body field is required."]}}

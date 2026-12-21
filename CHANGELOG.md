@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.0
+
+- New `artisan` command, installed with the package. `make:model` (with `-m` and `-c`), `make:controller` (with `--model`), `make:request` and `make:middleware` create the file in its Laravel folder and register it in `mod.rs`. `test` runs `cargo test`; every other command runs through `laravel`.
+- README: the command table and the posts example use `artisan`.
+
 ## 0.2.0
 
 - Sets up the database from Laravel PHP's `DB_*` values in `.env`: writes `DATABASE_URL` and turns on the matching driver (`database-mysql`, `database-postgres` or `database-sqlite`) in `Cargo.toml`. Run it again after changing the database.

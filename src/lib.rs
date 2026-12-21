@@ -7,6 +7,7 @@ pub mod database;
 pub mod docs;
 pub mod edits;
 pub mod includes;
+pub mod make;
 pub mod modules;
 pub mod package_json;
 pub mod paths;
