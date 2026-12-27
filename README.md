@@ -493,9 +493,19 @@ What you get back:
 
 ## Docker
 
-Run the application in Docker, with the server restarting when you save a file. Add these three files to your application, and change `example-app` to your package name from `Cargo.toml`.
+A complete example, step by step: a new application running in Docker with its own MySQL, where the server restarts when you save a file.
 
-**`Dockerfile`**: two targets. `dev` mounts your code and runs `laravel dev`; `production` builds one small image for your server.
+### 1. Create the application
+
+```shell
+laravel new example-app --rust
+cd example-app
+cargo laravel-structure
+```
+
+### 2. Add `Dockerfile`
+
+Create `Dockerfile` in the application folder. It has two targets: `dev`, which runs your code with `laravel dev`, and `production`, for your server. If your application isn't called `example-app`, change `example-app` in the `COPY --from=builder` line to the `name` in `Cargo.toml`.
 
 ```dockerfile
 # ---------- dev ----------
@@ -558,7 +568,9 @@ EXPOSE 8000
 CMD ["/app/server", "serve", "--host", "0.0.0.0", "--port", "8000"]
 ```
 
-**`docker-compose.yml`**: the application and a MySQL database.
+### 3. Add `docker-compose.yml`
+
+Create `docker-compose.yml`: the application, and a MySQL database.
 
 ```yaml
 services:
@@ -600,7 +612,9 @@ volumes:
   mysql:
 ```
 
-**`.dockerignore`**:
+### 4. Add `.dockerignore`
+
+Create `.dockerignore`, so the build doesn't copy what it rebuilds itself:
 
 ```text
 target
@@ -611,9 +625,9 @@ public/hot
 .git
 ```
 
-Then make two small changes.
+### 5. Set the database in `.env`
 
-In `.env`, use the database service's name as the host:
+Replace the two `DB_CONNECTION` and `DATABASE_URL` lines with the database from `docker-compose.yml`. `DB_HOST` is the service's name, `mysql`:
 
 ```dotenv
 DB_CONNECTION=mysql
@@ -624,7 +638,15 @@ DB_USERNAME=example
 DB_PASSWORD=secret
 ```
 
-In `vite.config.ts`, add `hmr` under `server`, so the browser loads Vite from `localhost`:
+Then run the tool, so it turns on the MySQL driver:
+
+```shell
+cargo laravel-structure
+```
+
+### 6. Edit `vite.config.ts`
+
+Add the `hmr` line under `server`, so the browser loads Vite from `localhost`:
 
 ```ts
 server: {
@@ -634,21 +656,59 @@ server: {
 },
 ```
 
-### Using it
+### 7. Start it
 
-| | Command |
-|---|---|
-| Start (the first build takes a few minutes) | `docker compose up -d` |
-| Create the tables, the first time | `docker compose exec app laravel migrate` |
-| Open the application | http://127.0.0.1:8000 |
-| See the output and errors | `docker compose logs -f app` |
-| Run `laravel migrate`, `laravel make:model Post`, ... | `docker compose exec app laravel migrate` |
-| Open a shell in the container | `docker compose exec app bash` |
-| Stop | `docker compose down` |
+```shell
+docker compose up -d
+```
 
-The container runs `laravel dev` by itself, and the server restarts when you save a file. Don't run `laravel dev` again inside it.
+The first time, this builds the image and compiles the application, which takes a few minutes. Watch it with:
+
+```shell
+docker compose logs -f app
+```
+
+It's ready when you see `Server running at http://0.0.0.0:8000`.
+
+### 8. Create the tables
+
+```shell
+docker compose exec app laravel migrate
+```
+
+### 9. Open it
+
+Open http://127.0.0.1:8000. Change a file in `app/` or `routes/` and save: the server restarts by itself.
+
+### 10. Run commands
+
+Any `laravel` command, from outside the container:
+
+```shell
+docker compose exec app laravel make:model Post
+docker compose exec app laravel migrate:fresh
+```
+
+Or open a shell in the container and type them there:
+
+```shell
+docker compose exec app bash
+laravel make:model Post
+```
+
+The files that `make:*` creates appear in your application folder. The container already runs `laravel dev`; don't run it again inside.
+
+### 11. Stop it
+
+```shell
+docker compose down
+```
+
+Next time, `docker compose up -d` starts in seconds.
 
 With the older Compose, write `docker-compose` instead of `docker compose`.
+
+### Other setups
 
 **Another port.** Change both numbers of the first port, and `SERVER_PORT`:
 

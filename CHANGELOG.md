@@ -1,8 +1,12 @@
 # Changelog
 
+## 0.5.2
+
+- README: the Docker example is now step by step, from `laravel new` to `docker compose down`.
+
 ## 0.5.1
 
-- README: a Docker setup, for development with restart on save and for production.
+- README: a step-by-step Docker example, for development with restart on save and for production.
 
 ## 0.5.0
 
