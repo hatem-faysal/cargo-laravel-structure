@@ -491,6 +491,195 @@ What you get back:
 | Delete | `200` | `{"message": "Post deleted."}` |
 | Show a deleted post | `404` | `{"message": "Not Found"}` |
 
+## Docker
+
+Run the application in Docker, with the server restarting when you save a file. Add these three files to your application, and change `example-app` to your package name from `Cargo.toml`.
+
+**`Dockerfile`**: two targets. `dev` mounts your code and runs `laravel dev`; `production` builds one small image for your server.
+
+```dockerfile
+# ---------- dev ----------
+FROM rust:1-bookworm AS dev
+
+COPY --from=node:22-bookworm-slim /usr/local/bin/node /usr/local/bin/node
+COPY --from=node:22-bookworm-slim /usr/local/lib/node_modules /usr/local/lib/node_modules
+RUN ln -s /usr/local/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
+    && ln -s /usr/local/lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
+
+# Run as your user (1000), so files that `laravel make:*` creates belong to you.
+RUN useradd --uid 1000 --create-home dev \
+    && mkdir -p /home/dev/.cargo /home/dev/target \
+    && chown -R dev:dev /home/dev
+ENV CARGO_HOME=/home/dev/.cargo \
+    CARGO_TARGET_DIR=/home/dev/target \
+    PATH=/usr/local/cargo/bin:$PATH
+
+# `laravel dev` runs the server, the queue and Vite. Every other `laravel` command runs the
+# application's own commands: `laravel migrate`, `laravel make:model Post`, ...
+RUN printf '%s\n' '#!/bin/sh' \
+    'if [ "$1" = dev ] && [ "$$" != 1 ]; then' \
+    '  echo "laravel dev is already running: the container started it. See docker compose logs -f"; exit 0' \
+    'fi' \
+    'if [ "$1" = dev ]; then' \
+    '  exec npx concurrently --kill-others --names server,queue,vite "npm run dev:server" "npm run dev:queue" "npm run dev:vite -- --host 0.0.0.0"' \
+    'fi' \
+    'exec cargo run --quiet -- "$@"' > /usr/local/bin/laravel \
+    && chmod +x /usr/local/bin/laravel
+
+USER dev
+WORKDIR /app
+EXPOSE 8000 5173
+CMD ["laravel", "dev"]
+
+# ---------- production ----------
+FROM node:22-bookworm-slim AS assets
+WORKDIR /src
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY . .
+RUN npm run build
+
+FROM rust:1-bookworm AS builder
+WORKDIR /src
+COPY . .
+RUN cargo build --release
+
+FROM debian:bookworm-slim AS production
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl tzdata \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY --from=builder /src/target/release/example-app /app/server
+COPY --from=assets /src/public /app/public
+COPY resources /app/resources
+COPY storage /app/storage
+RUN printf '#!/bin/sh\nexec /app/server "$@"\n' > /usr/local/bin/laravel && chmod +x /usr/local/bin/laravel
+EXPOSE 8000
+CMD ["/app/server", "serve", "--host", "0.0.0.0", "--port", "8000"]
+```
+
+**`docker-compose.yml`**: the application and a MySQL database.
+
+```yaml
+services:
+  app:
+    build:
+      context: .
+      target: dev
+    container_name: example_app
+    env_file:
+      - .env
+    environment:
+      SERVER_HOST: 0.0.0.0
+      SERVER_PORT: 8000
+    volumes:
+      - .:/app
+      - cargo:/home/dev/.cargo
+      - target:/home/dev/target
+    ports:
+      - "127.0.0.1:8000:8000"
+      - "127.0.0.1:5173:5173"
+    depends_on:
+      - mysql
+    restart: unless-stopped
+
+  mysql:
+    image: mysql:8.0
+    environment:
+      MYSQL_DATABASE: example_app
+      MYSQL_USER: example
+      MYSQL_PASSWORD: secret
+      MYSQL_ROOT_PASSWORD: secret
+    volumes:
+      - mysql:/var/lib/mysql
+    restart: unless-stopped
+
+volumes:
+  cargo:
+  target:
+  mysql:
+```
+
+**`.dockerignore`**:
+
+```text
+target
+node_modules
+public/build
+public/hot
+.env
+.git
+```
+
+Then make two small changes.
+
+In `.env`, use the database service's name as the host:
+
+```dotenv
+DB_CONNECTION=mysql
+DB_HOST=mysql
+DB_PORT=3306
+DB_DATABASE=example_app
+DB_USERNAME=example
+DB_PASSWORD=secret
+```
+
+In `vite.config.ts`, add `hmr` under `server`, so the browser loads Vite from `localhost`:
+
+```ts
+server: {
+    host: 'localhost',
+    hmr: { host: 'localhost' },
+    // ...
+},
+```
+
+### Using it
+
+| | Command |
+|---|---|
+| Start (the first build takes a few minutes) | `docker compose up -d` |
+| Create the tables, the first time | `docker compose exec app laravel migrate` |
+| Open the application | http://127.0.0.1:8000 |
+| See the output and errors | `docker compose logs -f app` |
+| Run `laravel migrate`, `laravel make:model Post`, ... | `docker compose exec app laravel migrate` |
+| Open a shell in the container | `docker compose exec app bash` |
+| Stop | `docker compose down` |
+
+The container runs `laravel dev` by itself, and the server restarts when you save a file. Don't run `laravel dev` again inside it.
+
+With the older Compose, write `docker-compose` instead of `docker compose`.
+
+**Another port.** Change both numbers of the first port, and `SERVER_PORT`:
+
+```yaml
+    environment:
+      SERVER_PORT: 8090
+    ports:
+      - "127.0.0.1:8090:8090"
+```
+
+**A database that already runs in Docker.** Leave out the `mysql` service and `depends_on`, and join that database's network instead. `DB_HOST` is then the database container's name:
+
+```yaml
+services:
+  app:
+    # ...
+    networks:
+      - my-network
+
+networks:
+  my-network:
+    external: true
+```
+
+**Production.** Build the `production` target, which holds only the server and its files:
+
+```shell
+docker build -t example-app .
+docker run -d --env-file .env -p 8000:8000 example-app
+```
+
 ## License
 
 MIT. See [LICENSE](LICENSE).

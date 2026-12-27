@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.1
+
+- README: a Docker setup, for development with restart on save and for production.
+
 ## 0.5.0
 
 - `.env` holds only Laravel PHP's `DB_CONNECTION`, `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME` and `DB_PASSWORD`. The tool installs a `config/database.rs` that reads them, and removes the `DATABASE_URL` line it used to write. A `config/database.rs` you changed by hand is left alone, and then the tool writes `DATABASE_URL` as before.
