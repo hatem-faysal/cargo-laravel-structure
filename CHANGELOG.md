@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.2
+
+- README: a step-by-step Getting started: the first time, every time after that, and what to run after a change.
+
 ## 0.4.1
 
 - README: the full CRUD example is now on the main page instead of `docs/CRUD.md`.

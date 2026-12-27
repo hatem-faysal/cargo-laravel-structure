@@ -24,23 +24,69 @@ cargo install cargo-laravel-structure
 
 Requires Rust 1.85 or newer.
 
-## Usage
+## Getting started
 
-Create your application, then run the tool inside it:
+### The first time
+
+1. Create the application:
+
+   ```shell
+   laravel new example-app --rust
+   cd example-app
+   ```
+
+2. Move it into the Laravel structure:
+
+   ```shell
+   cargo laravel-structure
+   ```
+
+   To see what would change first, without changing anything, run `cargo laravel-structure --dry-run`.
+
+3. Set the database in `.env` (see [Database](#database)), then run the tool again so it builds `DATABASE_URL`:
+
+   ```shell
+   cargo laravel-structure
+   ```
+
+4. Install the frontend packages:
+
+   ```shell
+   npm install
+   ```
+
+5. Create the tables:
+
+   ```shell
+   laravel migrate
+   ```
+
+6. Start the application, then open http://127.0.0.1:8000:
+
+   ```shell
+   laravel dev
+   ```
+
+### Every time after that
+
+Start the application:
 
 ```shell
-laravel new example-app --rust
-cd example-app
-cargo laravel-structure
+laravel dev
 ```
 
-To see what would change without changing anything:
+`laravel dev` runs the server, the queue and Vite together, and restarts the server when you save a file. Stop it with `Ctrl+C`.
 
-```shell
-cargo laravel-structure --dry-run
-```
+### After a change
 
-That's it. Keep using `laravel dev`, `laravel migrate` and `cargo add` as before.
+| You changed | Run |
+|---|---|
+| Rust code in `app/`, `routes/`, `config/` | nothing: `laravel dev` restarts by itself |
+| Added a migration | `laravel migrate` |
+| Edited a migration that already ran | `laravel migrate:fresh` (deletes all data) |
+| `DB_*` in `.env` | `cargo laravel-structure`, then restart `laravel dev` |
+| Anything else in `.env` | restart `laravel dev` |
+| `package.json` | `npm install`, then restart `laravel dev` |
 
 ## Database
 
