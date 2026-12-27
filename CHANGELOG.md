@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.0
+
+- `.env` holds only Laravel PHP's `DB_CONNECTION`, `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME` and `DB_PASSWORD`. The tool installs a `config/database.rs` that reads them, and removes the `DATABASE_URL` line it used to write. A `config/database.rs` you changed by hand is left alone, and then the tool writes `DATABASE_URL` as before.
+- Refuses to run on a project that doesn't depend on `laravel-rust`.
+
 ## 0.4.2
 
 - README: a step-by-step Getting started: the first time, every time after that, and what to run after a change, with the exact `.env` lines to replace.

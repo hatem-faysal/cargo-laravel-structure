@@ -88,7 +88,19 @@ fn add_database(root: &Path, plan: &mut Plan) -> Result<()> {
         Some(bytes) => String::from_utf8(bytes.clone()).context("Cargo.toml is not UTF-8")?,
         None => fs::read_to_string(root.join("Cargo.toml")).context("could not read Cargo.toml")?,
     };
-    let changes = database::plan(&env, &manifest)?;
+    let config = match plan.writes.get("config/database.rs") {
+        Some(bytes) => String::from_utf8(bytes.clone()).ok(),
+        None if plan.moves.iter().any(|(from, _)| from == "src/config/database.rs") => None,
+        None => fs::read_to_string(root.join("config/database.rs")).ok(),
+    };
+    let changes = database::plan(&env, &manifest, config.as_deref())?;
+    if let Some(config) = changes.config {
+        let moved = plan.writes.contains_key("config/database.rs");
+        plan.writes.insert("config/database.rs".into(), config.into_bytes());
+        if !moved {
+            plan.edited.push("config/database.rs".into());
+        }
+    }
     if let Some(env) = changes.env {
         plan.writes.insert(".env".into(), env.into_bytes());
         plan.edited.push(".env".into());
@@ -99,7 +111,10 @@ fn add_database(root: &Path, plan: &mut Plan) -> Result<()> {
             plan.edited.push("Cargo.toml".into());
         }
     }
-    if plan.writes.contains_key(".env") || plan.edited.iter().any(|f| f == "Cargo.toml") {
+    if plan.writes.contains_key(".env")
+        || plan.writes.contains_key("config/database.rs")
+        || plan.edited.iter().any(|f| f == "Cargo.toml")
+    {
         plan.database = changes.summary;
     }
     Ok(())

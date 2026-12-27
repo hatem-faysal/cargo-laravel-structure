@@ -1,0 +1,15 @@
+# Stands in for the real laravel-rust crate, so the fixture builds offline and fast.
+[package]
+name = "laravel-rust"
+version = "0.4.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "laravel"
+
+[features]
+database-mysql = []
+database-postgres = []
+database-sqlite = []
+redis = []

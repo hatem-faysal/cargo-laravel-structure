@@ -14,6 +14,17 @@ pub enum Layout {
     Structured,
 }
 
+/// Whether `[dependencies]` has `laravel-rust`, by that name or renamed with `package`.
+pub fn depends_on_laravel(manifest: &str) -> Result<bool> {
+    let doc: DocumentMut = manifest.parse().context("could not parse Cargo.toml")?;
+    let Some(deps) = doc.get("dependencies").and_then(Item::as_table_like) else {
+        return Ok(false);
+    };
+    Ok(deps
+        .iter()
+        .any(|(key, item)| key == "laravel-rust" || item.get("package").and_then(Item::as_str) == Some("laravel-rust")))
+}
+
 pub fn layout(manifest: &str) -> Result<Layout> {
     let doc: DocumentMut = manifest.parse().context("could not parse Cargo.toml")?;
     match doc.get("lib").and_then(|lib| lib.get("path")).and_then(Item::as_str) {

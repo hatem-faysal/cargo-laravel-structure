@@ -8,7 +8,7 @@ use clap::Parser;
 ///
 /// src/http/handlers → app/Http/Controllers, src/models → app/Models,
 /// src/routes → routes, src/config → config, src/lib.rs → bootstrap/lib.rs, ...
-/// Also sets DATABASE_URL and the database driver from the DB_* values in .env.
+/// Also sets up the database from the DB_* values in .env, and adds laravel make:model and friends.
 #[derive(Parser)]
 #[command(
     name = "cargo laravel-structure",

@@ -45,6 +45,12 @@ pub fn build(root: &Path) -> Result<Outcome> {
         )
     })?;
 
+    if !cargo_toml::depends_on_laravel(&manifest)? {
+        bail!(
+            "{} doesn't depend on `laravel-rust`; run this inside a Laravel for Rust project (laravel new example-app --rust)",
+            manifest_path.display()
+        );
+    }
     if let Layout::Structured = cargo_toml::layout(&manifest)? {
         return Ok(Outcome::AlreadyStructured);
     }

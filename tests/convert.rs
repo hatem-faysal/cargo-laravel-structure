@@ -14,6 +14,8 @@ fn fixture() -> tempfile::TempDir {
         dir.path(),
     );
     fs::rename(dir.path().join("Cargo.toml.fixture"), dir.path().join("Cargo.toml")).unwrap();
+    let stub = dir.path().join("stub/laravel-rust");
+    fs::rename(stub.join("Cargo.toml.fixture"), stub.join("Cargo.toml")).unwrap();
     dir
 }
 
@@ -199,9 +201,10 @@ fn restores_the_project_when_the_build_fails() {
 fn sets_up_the_database_from_env() {
     let project = fixture();
     let root = project.path();
-    let manifest = read(root, "Cargo.toml")
-        + "laravel-rust = { version = \"0.4\", features = [\"database-postgres\", \"redis\"] }
-";
+    let manifest = read(root, "Cargo.toml").replace(
+        "laravel-rust = { path = \"stub/laravel-rust\" }",
+        "laravel-rust = { path = \"stub/laravel-rust\", features = [\"database-postgres\", \"redis\"] }",
+    );
     fs::write(root.join("Cargo.toml"), manifest).unwrap();
     fs::write(
         root.join(".env"),
@@ -246,4 +249,18 @@ DB_PASSWORD=p@ss
     assert!(read(root, ".env").contains("DATABASE_URL=\"postgres://admin:p%40ss@127.0.0.1:5432/shop\""));
     assert!(read(root, "Cargo.toml").contains("\"database-postgres\""));
     assert!(matches!(run(&options(root)).unwrap(), Report::AlreadyStructured));
+}
+
+#[test]
+fn refuses_a_project_without_laravel() {
+    let project = fixture();
+    let root = project.path();
+    let manifest = read(root, "Cargo.toml").replace("laravel-rust = { path = \"stub/laravel-rust\" }\n", "");
+    fs::write(root.join("Cargo.toml"), manifest).unwrap();
+
+    let error = run(&options(root))
+        .err()
+        .expect("a project without laravel-rust is refused");
+    assert!(format!("{error}").contains("laravel-rust"), "{error}");
+    assert!(root.join("src/lib.rs").exists() && !root.join("app").exists());
 }

@@ -9,3 +9,4 @@ publish = false
 name = "app"
 
 [dependencies]
+laravel-rust = { path = "stub/laravel-rust" }
