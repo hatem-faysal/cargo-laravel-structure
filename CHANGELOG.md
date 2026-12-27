@@ -2,7 +2,7 @@
 
 ## 0.4.2
 
-- README: a step-by-step Getting started: the first time, every time after that, and what to run after a change.
+- README: a step-by-step Getting started: the first time, every time after that, and what to run after a change, with the exact `.env` lines to replace.
 
 ## 0.4.1
 

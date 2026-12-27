@@ -43,11 +43,37 @@ Requires Rust 1.85 or newer.
 
    To see what would change first, without changing anything, run `cargo laravel-structure --dry-run`.
 
-3. Set the database in `.env` (see [Database](#database)), then run the tool again so it builds `DATABASE_URL`:
+3. Set the database. A new application's `.env` comes with Postgres:
+
+   ```dotenv
+   DB_CONNECTION=postgres
+   DATABASE_URL=postgres://postgres@127.0.0.1/laravel
+   ```
+
+   Replace those two lines with your database, the way you write it in Laravel PHP. For MySQL:
+
+   ```dotenv
+   DB_CONNECTION=mysql
+   DB_HOST=127.0.0.1
+   DB_PORT=3306
+   DB_DATABASE=example_app
+   DB_USERNAME=root
+   DB_PASSWORD=secret
+   ```
+
+   Then run the tool again:
 
    ```shell
    cargo laravel-structure
    ```
+
+   It adds the `DATABASE_URL` line for you, under your `DB_*` lines, and turns on MySQL in `Cargo.toml`:
+
+   ```dotenv
+   DATABASE_URL="mysql://root:secret@127.0.0.1:3306/example_app"
+   ```
+
+   Create the database (`example_app` here) in MySQL first if it doesn't exist. For Postgres or SQLite, see [Database](#database).
 
 4. Install the frontend packages:
 
