@@ -1,10 +1,14 @@
 # Changelog
 
+## 0.4.1
+
+- README: the full CRUD example is now on the main page instead of `docs/CRUD.md`.
+
 ## 0.4.0
 
 - `laravel make:model`, `make:controller`, `make:request` and `make:middleware`: the tool installs them in the application, in `app/Console/Commands/`, next to Laravel's own commands. Each command makes one file.
 - Removed the `artisan` command from 0.3.0; use `laravel` for everything.
-- New [docs/CRUD.md](docs/CRUD.md): a complete, tested CRUD reference.
+- A complete, tested CRUD reference.
 
 ## 0.3.0
 
