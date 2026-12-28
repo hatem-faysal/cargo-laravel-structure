@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.0
+
+- Safe to run twice, also on an existing project:
+  - `laravel make:*` on a file that already exists changes nothing, not even `mod.rs`, and prints the difference from a new one.
+  - `--dry-run` prints the diff of every change.
+  - Installed files (`config/database.rs`, `app/Console/Commands/*`) carry a checksum. A file you edited is kept on the next run, and the tool prints what the update would change.
+
 ## 0.5.2
 
 - README: the Docker example is now step by step, from `laravel new` to `docker compose down`.

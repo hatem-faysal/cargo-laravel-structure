@@ -238,6 +238,21 @@ fn create_file(
     made: &mut Made,
 ) -> Result<()> {
     ensure_structured(root)?;
+    // Refuse before writing anything, so running a command twice never changes a file.
+    let target = folders
+        .iter()
+        .fold(PathBuf::from(place.dir), |dir, folder| dir.join(folder))
+        .join(format!("{class}.rs"));
+    if let Ok(existing) = fs::read_to_string(root.join(&target)) {
+        if existing == body {
+            bail!("{} already exists; nothing was changed.", target.display());
+        }
+        bail!(
+            "{} already exists; nothing was changed. The difference from a new one:\n{}",
+            target.display(),
+            unified_diff(&target.display().to_string(), &existing, body)
+        );
+    }
     let mut dir = PathBuf::from(place.dir);
     ensure_module_dir(root, &dir, place, made)?;
     for folder in folders {
@@ -256,9 +271,6 @@ fn create_file(
     }
 
     let file = dir.join(format!("{class}.rs"));
-    if root.join(&file).exists() {
-        bail!("{} already exists", file.display());
-    }
     write(root, &file, body, &mut made.created)?;
     let module = match export {
         Export::Function(_) => format!("{}_middleware", snake_case(class)),
@@ -455,4 +467,64 @@ pub fn plural(word: &str) -> String {
     } else {
         format!("{word}s")
     }
+}
+
+/// A unified diff from `old` to `new`, with three lines of context, like `git diff`.
+pub fn unified_diff(path: &str, old: &str, new: &str) -> String {
+    let a: Vec<&str> = old.lines().collect();
+    let b: Vec<&str> = new.lines().collect();
+    // Longest common subsequence, from the end.
+    let mut lcs = vec![vec![0usize; b.len() + 1]; a.len() + 1];
+    for i in (0..a.len()).rev() {
+        for j in (0..b.len()).rev() {
+            lcs[i][j] = if a[i] == b[j] {
+                lcs[i + 1][j + 1] + 1
+            } else {
+                lcs[i + 1][j].max(lcs[i][j + 1])
+            };
+        }
+    }
+    // (kind, old line number, new line number, text): kind is ' ', '-' or '+'.
+    let mut ops = Vec::new();
+    let (mut i, mut j) = (0, 0);
+    while i < a.len() || j < b.len() {
+        if i < a.len() && j < b.len() && a[i] == b[j] {
+            ops.push((' ', i, j, a[i]));
+            i += 1;
+            j += 1;
+        } else if j < b.len() && (i == a.len() || lcs[i][j + 1] > lcs[i + 1][j]) {
+            ops.push(('+', i, j, b[j]));
+            j += 1;
+        } else {
+            ops.push(('-', i, j, a[i]));
+            i += 1;
+        }
+    }
+    let changed: Vec<usize> = (0..ops.len()).filter(|&k| ops[k].0 != ' ').collect();
+    if changed.is_empty() {
+        return String::new();
+    }
+    let mut out = format!("--- {path}\n+++ {path} (new)\n");
+    let mut k = 0;
+    while k < changed.len() {
+        let start = changed[k].saturating_sub(3);
+        let mut end = changed[k];
+        while k < changed.len() && changed[k] <= end + 6 {
+            end = changed[k];
+            k += 1;
+        }
+        let end = (end + 3).min(ops.len() - 1);
+        let hunk = &ops[start..=end];
+        let old_len = hunk.iter().filter(|op| op.0 != '+').count();
+        let new_len = hunk.iter().filter(|op| op.0 != '-').count();
+        out.push_str(&format!(
+            "@@ -{},{old_len} +{},{new_len} @@\n",
+            hunk[0].1 + 1,
+            hunk[0].2 + 1
+        ));
+        for (kind, _, _, text) in hunk {
+            out.push_str(&format!("{kind}{text}\n"));
+        }
+    }
+    out
 }

@@ -5,7 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use cargo_laravel_structure::{Options, Report, run};
+use cargo_laravel_structure::{Options, Report, diffs, run};
 
 fn fixture() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
@@ -146,7 +146,7 @@ fn moves_the_project_into_the_laravel_structure_and_it_still_builds() {
     assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "welcome 3 posts");
 
     // Running it again changes nothing.
-    assert!(matches!(run(&options(root)).unwrap(), Report::AlreadyStructured));
+    assert!(matches!(run(&options(root)).unwrap(), Report::AlreadyStructured(_)));
 }
 
 #[test]
@@ -248,7 +248,7 @@ DB_PASSWORD=p@ss
     assert!(plan.moves.is_empty());
     assert!(read(root, ".env").contains("DATABASE_URL=\"postgres://admin:p%40ss@127.0.0.1:5432/shop\""));
     assert!(read(root, "Cargo.toml").contains("\"database-postgres\""));
-    assert!(matches!(run(&options(root)).unwrap(), Report::AlreadyStructured));
+    assert!(matches!(run(&options(root)).unwrap(), Report::AlreadyStructured(_)));
 }
 
 #[test]
@@ -262,5 +262,27 @@ fn refuses_a_project_without_laravel() {
         .err()
         .expect("a project without laravel-rust is refused");
     assert!(format!("{error}").contains("laravel-rust"), "{error}");
+    assert!(root.join("src/lib.rs").exists() && !root.join("app").exists());
+}
+
+#[test]
+fn dry_run_prints_diffs_and_changes_nothing() {
+    let project = fixture();
+    let root = project.path();
+    let Report::DryRun(plan) = run(&Options {
+        dry_run: true,
+        ..options(root)
+    })
+    .unwrap() else {
+        panic!("expected a dry run");
+    };
+    let changes = diffs(root, &plan);
+    let lib = changes
+        .iter()
+        .find(|(file, _)| file == "bootstrap/lib.rs")
+        .map(|(_, diff)| diff.as_str())
+        .expect("bootstrap/lib.rs changes");
+    assert!(lib.starts_with("--- src/lib.rs → bootstrap/lib.rs\n"), "{lib}");
+    assert!(lib.contains("+#[path = "), "{lib}");
     assert!(root.join("src/lib.rs").exists() && !root.join("app").exists());
 }

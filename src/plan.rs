@@ -29,6 +29,8 @@ pub struct Plan {
     pub warnings: Vec<String>,
     /// The database the project now uses, when `.env` sets one up.
     pub database: Option<String>,
+    /// Installed files you edited, kept as they are, with the diff the update would apply.
+    pub kept: Vec<(String, String)>,
 }
 
 pub enum Outcome {

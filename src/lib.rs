@@ -7,6 +7,7 @@ pub mod commands;
 pub mod database;
 pub mod docs;
 pub mod edits;
+pub mod generated;
 pub mod includes;
 pub mod make;
 pub mod modules;
@@ -34,9 +35,34 @@ pub struct Options {
 }
 
 pub enum Report {
-    AlreadyStructured,
+    /// Nothing to change. Lists the installed files you edited, which were kept.
+    AlreadyStructured(Vec<(String, String)>),
     DryRun(Plan),
     Done(Plan),
+}
+
+/// The diff of every file the plan changes, against how it is now. A moved file is compared
+/// with its old place, so a move without edits shows no diff.
+pub fn diffs(root: &Path, plan: &Plan) -> Vec<(String, String)> {
+    plan.writes
+        .iter()
+        .filter_map(|(rel, bytes)| {
+            let from = plan
+                .moves
+                .iter()
+                .find(|(_, to)| to == rel)
+                .map_or(rel.as_str(), |(from, _)| from.as_str());
+            let old = fs::read_to_string(root.join(from)).unwrap_or_default();
+            let new = String::from_utf8_lossy(bytes);
+            let label = if from == rel {
+                rel.clone()
+            } else {
+                format!("{from} → {rel}")
+            };
+            let diff = make::generator::unified_diff(&label, &old, &new);
+            (!diff.is_empty()).then(|| (rel.clone(), diff))
+        })
+        .collect()
 }
 
 pub fn run(options: &Options) -> Result<Report> {
@@ -48,7 +74,7 @@ pub fn run(options: &Options) -> Result<Report> {
     add_database(root, &mut plan)?;
     commands::add(root, &mut plan);
     if plan.writes.is_empty() && plan.moves.is_empty() {
-        return Ok(Report::AlreadyStructured);
+        return Ok(Report::AlreadyStructured(plan.kept));
     }
     if options.dry_run {
         return Ok(Report::DryRun(plan));
@@ -94,6 +120,9 @@ fn add_database(root: &Path, plan: &mut Plan) -> Result<()> {
         None => fs::read_to_string(root.join("config/database.rs")).ok(),
     };
     let changes = database::plan(&env, &manifest, config.as_deref())?;
+    if let Some(diff) = changes.config_kept {
+        plan.kept.push(("config/database.rs".into(), diff));
+    }
     if let Some(config) = changes.config {
         let moved = plan.writes.contains_key("config/database.rs");
         plan.writes.insert("config/database.rs".into(), config.into_bytes());

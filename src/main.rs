@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use cargo_laravel_structure::{Options, Plan, Report, run};
+use cargo_laravel_structure::{Options, Plan, Report, diffs, run};
 use clap::Parser;
 
 /// Move a Laravel for Rust application into the Laravel PHP folder structure.
@@ -45,7 +45,8 @@ fn main() -> ExitCode {
     };
 
     match run(&options) {
-        Ok(Report::AlreadyStructured) => {
+        Ok(Report::AlreadyStructured(kept)) => {
+            print_kept(&kept);
             println!(
                 "This project already uses the Laravel structure and its database settings are up to date. Nothing to do."
             );
@@ -53,6 +54,13 @@ fn main() -> ExitCode {
         }
         Ok(Report::DryRun(plan)) => {
             print_plan(&plan);
+            let changes = diffs(&options.root, &plan);
+            if !changes.is_empty() {
+                println!("\nChanges:\n");
+                for (_, diff) in &changes {
+                    println!("{diff}");
+                }
+            }
             println!("\nDry run: nothing was changed. Run without --dry-run to apply.");
             ExitCode::SUCCESS
         }
@@ -68,7 +76,18 @@ fn main() -> ExitCode {
     }
 }
 
+/// Installed files you edited: kept as they are, with what the update would change.
+fn print_kept(kept: &[(String, String)]) {
+    for (file, diff) in kept {
+        println!("Kept {file}: you edited it, so it was not updated. The update would change:\n{diff}");
+    }
+    if !kept.is_empty() {
+        println!("To take the update, delete the file and run cargo laravel-structure again.\n");
+    }
+}
+
 fn print_plan(plan: &Plan) {
+    print_kept(&plan.kept);
     if !plan.moves.is_empty() {
         println!("Move ({} files):", plan.moves.len());
         let width = plan.moves.iter().map(|(from, _)| from.len()).max().unwrap_or(0);
