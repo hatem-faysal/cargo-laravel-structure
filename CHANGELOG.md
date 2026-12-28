@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.1
+
+- README: add a Links section.
+
 ## 0.6.0
 
 - Safe to run twice, also on an existing project:
