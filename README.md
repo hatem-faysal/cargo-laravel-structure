@@ -742,6 +742,11 @@ docker build -t example-app .
 docker run -d --env-file .env -p 8000:8000 example-app
 ```
 
+## Links
+
+- [Laravexa](https://laravexa.com/): a software company.
+- [Lighthouse ERP](https://lighthouse-erp.com/): an ERP system.
+
 ## License
 
 MIT. See [LICENSE](LICENSE).
