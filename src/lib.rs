@@ -15,6 +15,7 @@ pub mod package_json;
 pub mod paths;
 pub mod plan;
 pub mod rename;
+pub mod rollback;
 pub mod rules;
 
 use std::fs;
@@ -73,6 +74,7 @@ pub fn run(options: &Options) -> Result<Report> {
     };
     add_database(root, &mut plan)?;
     commands::add(root, &mut plan);
+    rollback::add(root, &mut plan);
     if plan.writes.is_empty() && plan.moves.is_empty() {
         return Ok(Report::AlreadyStructured(plan.kept));
     }

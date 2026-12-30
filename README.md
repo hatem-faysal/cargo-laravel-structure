@@ -103,7 +103,8 @@ laravel dev
 |---|---|
 | Rust code in `app/`, `routes/`, `config/` | nothing: `laravel dev` restarts by itself |
 | Added a migration | `laravel migrate` |
-| Edited a migration that already ran | `laravel migrate:fresh` (deletes all data) |
+| Want to undo the last `laravel migrate` | `laravel migrate:rollback` |
+| Edited a migration that already ran | `laravel migrate:rollback`, then `laravel migrate` |
 | `DB_CONNECTION` in `.env` | `cargo laravel-structure`, then restart `laravel dev` |
 | Anything else in `.env` | restart `laravel dev` |
 | `package.json` | `npm install`, then restart `laravel dev` |
@@ -147,11 +148,13 @@ Use the `laravel` command where you used `php artisan`:
 | `php artisan serve` | `laravel serve` |
 | `composer run dev` | `laravel dev` (server, queue and Vite together) |
 | `php artisan migrate` | `laravel migrate` |
+| `php artisan migrate:rollback` | `laravel migrate:rollback` ¹ |
+| `php artisan migrate:rollback --step=2` | `laravel migrate:rollback --step=2` ¹ |
 | `php artisan migrate:fresh` | `laravel migrate:fresh` |
 | `php artisan migrate:fresh --seed` | `laravel migrate:fresh --seed` |
 | `php artisan db:seed` | `laravel db:seed` |
 | `php artisan migrate:status` | `laravel migrate:status` |
-| `php artisan make:migration create_posts_table` | `laravel make:migration create_posts_table` |
+| `php artisan make:migration create_posts_table` | `laravel make:migration create_posts_table` ¹ |
 | `php artisan make:model Post` | `laravel make:model Post` ¹ |
 | `php artisan make:controller PostController` | `laravel make:controller PostController` ¹ |
 | `php artisan make:request StorePostRequest` | `laravel make:request StorePostRequest` ¹ |
@@ -170,6 +173,58 @@ Use the `laravel` command where you used `php artisan`:
 | `make:controller Api/UserController` | `app/Http/Controllers/Api/UserController.rs` | `crate::http::controllers::api::user_controller` |
 | `make:request StorePostRequest` | `app/Http/Requests/StorePostRequest.rs` | `crate::http::requests::StorePostRequest` |
 | `make:middleware EnsureTokenIsValid` | `app/Http/Middleware/EnsureTokenIsValid.rs` | `crate::http::middleware::ensure_token_is_valid` |
+| `make:migration create_posts_table` | `database/migrations/<date>_create_posts_table.rs`, with `migrate` and `rollback` | `laravel migrate` |
+
+### Rollback
+
+`laravel migrate:rollback` works as in Laravel PHP. Laravel for Rust's migrations only run forward, and it refuses a function named `down`, so this package names it `rollback`:
+
+| Laravel PHP | Laravel for Rust |
+|---|---|
+| `public function up(): void` | `pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()>` |
+| `public function down(): void` | `pub async fn rollback(tx: &mut Transaction<'_>) -> laravel::Result<()>` |
+| `Schema::dropIfExists('posts')` | `tx.schema().drop_if_exists("posts").await` |
+
+`laravel make:migration` writes both, the way `php artisan make:migration` writes `up` and `down`. For example, `add_phone_to_users_table`, once you fill it in:
+
+```rust
+use laravel::db::Transaction;
+
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
+    tx.schema()
+        .alter("users", |table| {
+            table.string("phone").nullable();
+        })
+        .await
+}
+
+pub async fn rollback(tx: &mut Transaction<'_>) -> laravel::Result<()> {
+    tx.schema()
+        .alter("users", |table| {
+            table.drop_column("phone");
+        })
+        .await
+}
+```
+
+```shell
+laravel migrate                      # adds phone, in a new batch
+laravel migrate:rollback             # removes it: rolls back the last batch
+laravel migrate:rollback --step=2    # rolls back the last 2 migrations
+laravel migrate:rollback --batch=3   # rolls back batch 3
+laravel migrate                      # runs the rolled-back migrations again
+```
+
+| Option | Does |
+|---|---|
+| `--step=N` | Rolls back the last N migrations |
+| `--batch=N` | Rolls back the migrations of batch N |
+| `--database=NAME` | Uses that connection |
+| `--force` | Runs in production without asking |
+
+One difference from Laravel PHP: if a migration to roll back has no `rollback` function, Laravel PHP forgets that it ran and leaves its tables, so the next `migrate` fails. This package rolls back nothing instead, and lists the migrations that need a `rollback` function.
+
+The migrations `laravel new` writes (`users`, `sessions`, `cache`, `jobs`) get their `rollback` when you run `cargo laravel-structure`, as long as you haven't changed them. The command finds the `rollback` functions when the app builds, through `bootstrap/rollbacks.rs`, which `build.rs` runs.
 
 Run `laravel list` to see every command.
 
@@ -206,7 +261,7 @@ use crate::http::controllers::welcome;
 - **Updates `Cargo.toml`**: `[lib] path = "bootstrap/lib.rs"` and `[[bin]] path = "bootstrap/main.rs"`. The library keeps its name, `app`.
 - **Updates `package.json`** so `laravel dev` restarts the server when files in `app/`, `bootstrap/`, `config/` or `routes/` change.
 - **Updates paths in Markdown files** such as `AGENTS.md`, so the docs and AI agents describe the new structure.
-- **Adds the `make:*` commands** in `app/Console/Commands/`. Running the tool again updates them, unless you edited them.
+- **Adds the `make:*` commands and `migrate:rollback`** in `app/Console/Commands/`. Running the tool again updates them, unless you edited them. For `migrate:rollback`, it also adds `bootstrap/rollbacks.rs`, runs it from `build.rs`, puts `migrations!` in `bootstrap/app.rs` inside a module, and adds `rollback` to the migrations `laravel new` wrote. See [Rollback](#rollback).
 - **Sets up the database**: `config/database.rs` reads `DB_HOST`, `DB_DATABASE` and the other `DB_*` values from `.env`, and `Cargo.toml` turns on the driver that matches `DB_CONNECTION`. See [Database](#database).
 
 ## Safety
@@ -281,6 +336,10 @@ pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
         })
         .await
 }
+
+pub async fn rollback(tx: &mut Transaction<'_>) -> laravel::Result<()> {
+    tx.schema().drop_if_exists("posts").await
+}
 ```
 
 Run it:
@@ -289,7 +348,7 @@ Run it:
 laravel migrate
 ```
 
-Changed a migration that already ran on your machine? Rebuild the database with `laravel migrate:fresh`. It drops every table.
+Changed a migration that already ran on your machine? Undo it with `laravel migrate:rollback`, then run `laravel migrate` again. Or rebuild the whole database with `laravel migrate:fresh`, which drops every table.
 
 ### 2. Model
 

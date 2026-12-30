@@ -56,23 +56,26 @@ pub fn add(root: &Path, plan: &mut Plan) {
     }
 }
 
-fn declares(source: &str, ident: &str) -> bool {
+pub(crate) fn declares(source: &str, ident: &str) -> bool {
     source.lines().any(|line| {
         let line = line.trim();
         line == format!("mod {ident};") || line == format!("pub mod {ident};")
     })
 }
 
-/// A file's contents as the plan leaves them: written by the plan, or as it is on disk.
-fn current(root: &Path, plan: &Plan, rel: &str) -> Option<String> {
+/// A file's contents as the plan leaves them: written by the plan, moved there, or as it is on disk.
+pub(crate) fn current(root: &Path, plan: &Plan, rel: &str) -> Option<String> {
     match plan.writes.get(rel) {
         Some(bytes) => String::from_utf8(bytes.clone()).ok(),
         None if plan.moves.iter().any(|(from, _)| from == rel) => None,
-        None => fs::read_to_string(root.join(rel)).ok(),
+        None => match plan.moves.iter().find(|(_, to)| to == rel) {
+            Some((from, _)) => fs::read_to_string(root.join(from)).ok(),
+            None => fs::read_to_string(root.join(rel)).ok(),
+        },
     }
 }
 
-fn set(plan: &mut Plan, rel: &str, contents: &str) {
+pub(crate) fn set(plan: &mut Plan, rel: &str, contents: &str) {
     let is_new = !plan.writes.contains_key(rel);
     plan.writes.insert(rel.to_owned(), contents.as_bytes().to_vec());
     if is_new && !plan.edited.iter().any(|file| file == rel) && !plan.moves.iter().any(|(_, to)| to == rel) {

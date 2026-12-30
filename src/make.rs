@@ -113,4 +113,36 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         assert!(model(dir.path(), "Post").is_err());
     }
+
+    #[test]
+    fn migration_stubs_guess_the_table_like_laravel_for_rust() {
+        use MigrationStub::{Alter, Blank, Create};
+        let stub = |name: &str| MigrationStub::new(name, None, None);
+        assert_eq!(stub("create_posts_table"), Create("posts".into()));
+        assert_eq!(stub("create_posts"), Create("posts".into()));
+        assert_eq!(stub("add_slug_to_posts_table"), Alter("posts".into()));
+        assert_eq!(stub("remove_slug_from_posts"), Alter("posts".into()));
+        assert_eq!(stub("add_index_in_blog_posts_table"), Alter("blog_posts".into()));
+        assert_eq!(stub("backfill_slugs"), Blank);
+        assert_eq!(MigrationStub::new("x", Some("tags"), None), Create("tags".into()));
+        assert_eq!(
+            MigrationStub::new("x", Some("tags"), Some("posts")),
+            Alter("posts".into())
+        );
+    }
+
+    #[test]
+    fn migrations_get_a_rollback() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = migration(dir.path(), "CreatePostsTable", None, None, "2026_01_02_030405").unwrap();
+        assert_eq!(path, "database/migrations/2026_01_02_030405_create_posts_table.rs");
+        let contents = std::fs::read_to_string(dir.path().join(&path)).unwrap();
+        assert!(contents.contains(".create(\"posts\", |table| {"), "{contents}");
+        assert!(contents.ends_with(
+            "pub async fn rollback(tx: &mut Transaction<'_>) -> laravel::Result<()> {\n    tx.schema().drop_if_exists(\"posts\").await\n}\n"
+        ));
+        let again = migration(dir.path(), "create_posts_table", None, None, "2026_01_02_030405");
+        assert!(again.unwrap_err().contains("failed to write"));
+        assert!(migration(dir.path(), "bad-name", None, None, "t").is_err());
+    }
 }

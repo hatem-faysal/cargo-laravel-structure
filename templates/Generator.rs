@@ -218,6 +218,115 @@ pub fn migration_name(model: &str) -> String {
     format!("create_{}_table", plural(&snake_case(&pascal_case(model))))
 }
 
+/// What `make:migration` writes, from the table it creates or changes, as Laravel for Rust's own
+/// `make:migration` decides it.
+#[derive(Debug, PartialEq, Eq)]
+pub enum MigrationStub {
+    Create(String),
+    Alter(String),
+    Blank,
+}
+
+impl MigrationStub {
+    /// `--create`, `--table`, or a guess from a name such as `create_posts_table` or
+    /// `add_slug_to_posts_table`.
+    pub fn new(name: &str, create: Option<&str>, table: Option<&str>) -> Self {
+        match (table, create) {
+            (None, Some(table)) => return Self::Create(table.to_owned()),
+            (Some(table), _) => return Self::Alter(table.to_owned()),
+            (None, None) => {}
+        }
+        let table = |rest: &str| {
+            rest.strip_suffix("_table")
+                .filter(|table| !table.is_empty())
+                .unwrap_or(rest)
+                .to_owned()
+        };
+        if let Some(rest) = name.strip_prefix("create_").filter(|rest| !rest.is_empty()) {
+            return Self::Create(table(rest));
+        }
+        // The last `_to_`, `_from_` or `_in_` with something before it, as the greedy `.+_(to|from|in)_`.
+        let split = ["_to_", "_from_", "_in_"]
+            .iter()
+            .filter_map(|word| {
+                name.rmatch_indices(word)
+                    .find(|(at, _)| *at > 0)
+                    .map(|(at, word)| at + word.len())
+            })
+            .max();
+        match split.map(|at| &name[at..]).filter(|rest| !rest.is_empty()) {
+            Some(rest) => Self::Alter(table(rest)),
+            None => Self::Blank,
+        }
+    }
+
+    /// The migration: `migrate`, and `rollback` as Laravel PHP's `down`.
+    pub fn contents(&self) -> String {
+        let (parameter, migrate, rollback) = match self {
+            Self::Create(table) => (
+                "tx",
+                format!(
+                    "    tx.schema()
+        .create({table:?}, |table| {{
+            table.id();
+            table.timestamps();
+        }})
+        .await"
+                ),
+                format!("    tx.schema().drop_if_exists({table:?}).await"),
+            ),
+            Self::Alter(table) => (
+                "tx",
+                format!("    tx.schema().alter({table:?}, |_table| {{}}).await"),
+                format!("    tx.schema().alter({table:?}, |_table| {{}}).await"),
+            ),
+            Self::Blank => ("_tx", "    Ok(())".to_owned(), "    Ok(())".to_owned()),
+        };
+        format!(
+            "use laravel::db::Transaction;
+
+pub async fn migrate({parameter}: &mut Transaction<'_>) -> laravel::Result<()> {{
+{migrate}
+}}
+
+pub async fn rollback({parameter}: &mut Transaction<'_>) -> laravel::Result<()> {{
+{rollback}
+}}
+"
+        )
+    }
+}
+
+/// `make:migration create_posts_table`: writes `database/migrations/{timestamp}_{name}.rs` and
+/// returns that path.
+pub fn migration(
+    root: &Path,
+    name: &str,
+    create: Option<&str>,
+    table: Option<&str>,
+    timestamp: &str,
+) -> Result<String> {
+    let name = snake_case(name);
+    if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+        bail!("migration name `{name}` can only have letters, digits, and underscores");
+    }
+    let rel = format!("database/migrations/{timestamp}_{name}.rs");
+    let file = root.join(&rel);
+    fs::create_dir_all(file.parent().context("the path has a directory")?)
+        .with_context(|| format!("failed to write `{rel}`"))?;
+    let mut open = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&file)
+        .with_context(|| format!("failed to write `{rel}`"))?;
+    std::io::Write::write_all(
+        &mut open,
+        MigrationStub::new(&name, create, table).contents().as_bytes(),
+    )
+    .with_context(|| format!("failed to write `{rel}`"))?;
+    Ok(rel)
+}
+
 enum Export<'a> {
     /// `pub mod name;`, used as `controllers::name::index`.
     Module,

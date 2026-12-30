@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.0
+
+- `laravel migrate:rollback`, as in Laravel PHP, with `--step`, `--batch`, `--database` and `--force`. A migration is rolled back by its `rollback` function, Laravel PHP's `down`, since Laravel for Rust refuses a function named `down`. If a migration to roll back has no `rollback`, nothing is rolled back.
+- `laravel make:migration` writes `rollback` next to `migrate`, as `php artisan make:migration` writes `down` next to `up`. It guesses the table and takes `--create` and `--table` as Laravel for Rust's own command does.
+- The migrations `laravel new` writes get their `rollback` while they are unchanged.
+
 ## 0.6.1
 
 - README: add a Links section.
